@@ -1,0 +1,46 @@
+version: '3.8'
+
+# Jenkins + Docker-in-Docker (DinD) for building images inside the CI container
+services:
+  dind:
+    image: docker:dind
+    container_name: dind
+    privileged: true                 # (i) allow Docker engine-in-engine safely (industry pattern)
+    restart: unless-stopped
+    environment:
+      DOCKER_TLS_CERTDIR: /certs     # enable TLS so Jenkins talks to Docker securely
+    networks:
+      - jenkins
+    volumes:
+      - docker-certs-ca:/certs/ca
+      - docker-certs-client:/certs/client
+      - jenkins-home:/var/jenkins_home   # share so Jenkins can see the same home if needed
+      - docker-cache:/var/lib/docker     # (iii) named volume to cache Docker layers = faster builds
+
+  jenkins:
+    image: jenkins/jenkins:lts-jdk11
+    container_name: jenkins
+    user: root                         # lets us install tools & run docker CLI in the container
+    restart: unless-stopped
+    environment:
+      DOCKER_HOST: tcp://docker:2376   # (i)+(ii) talk to DinD by hostname alias "docker"
+      DOCKER_CERT_PATH: /certs/client
+      DOCKER_TLS_VERIFY: "1"
+    networks:
+      - jenkins
+    ports:
+      - "8080:8080"                    # Jenkins UI
+      - "50000:50000"                  # JNLP agents (kept for completeness)
+    volumes:
+      - docker-certs-client:/certs/client:ro
+      - jenkins-home:/var/jenkins_home # (iii) named volume for Jenkins home (jobs, config, logs)
+      - /usr/bin/docker:/usr/bin/docker # convenience: docker CLI available in Jenkins container
+
+networks:
+  jenkins:
+
+volumes:
+  docker-certs-ca:
+  docker-certs-client:
+  jenkins-home:
+  docker-cache:
